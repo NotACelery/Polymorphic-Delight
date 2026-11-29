@@ -1,5 +1,13 @@
 package dev.celerbi.polymorphicdelight.mixin;
 
+import net.minecraft.world.level.block.Block;
+
+import net.minecraft.world.level.block.entity.CampfireBlockEntity;
+
+import com.illusivesoulworks.polymorph.common.capability.CampfireRecipeData;
+
+import com.illusivesoulworks.polymorph.api.PolymorphApi;
+
 import com.illusivesoulworks.polymorph.api.inworld.Choices;
 import com.illusivesoulworks.polymorph.api.inworld.IInWorldProvider;
 import com.illusivesoulworks.polymorph.api.inworld.Option;
@@ -15,6 +23,7 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import vectorwing.farmersdelight.common.block.AbstractStoveBlock;
 import vectorwing.farmersdelight.common.block.entity.AbstractStoveBlockEntity;
 import vectorwing.farmersdelight.common.registry.ModBlocks;
 
@@ -32,6 +41,7 @@ public abstract class PolymorphInWorldMessageMixin {
       remap = false)
   private static void polymorphicDelight$redirectSelectionMessage(
       ServerPlayer recipient, Component original, ServerPlayer player, BlockPos pos, int index) {
+    polymorphicDelight$syncCampfireTime(player.level(), pos, index);
     recipient.sendOverlayMessage(
         polymorphicDelight$customSelectionMessage(original, player, pos, index));
   }
@@ -40,7 +50,7 @@ public abstract class PolymorphInWorldMessageMixin {
       Component original, ServerPlayer player, BlockPos pos, int index) {
     ServerLevel level = player.level();
     var block = level.getBlockState(pos).getBlock();
-    boolean stove = block == ModBlocks.STOVE.get();
+    boolean stove = block instanceof AbstractStoveBlock;
     if (!stove && block != ModBlocks.CUTTING_BOARD.get() && block != ModBlocks.SKILLET.get()) {
       return original;
     }
@@ -64,7 +74,7 @@ public abstract class PolymorphInWorldMessageMixin {
     if (selectedIndex < 0) return original;
 
     Option option = choices.options().get(selectedIndex);
-    if (stove && index >= 6) {
+    if (stove && (block != ModBlocks.STOVE.get() || index >= 6)) {
 
       int affectedSlots = 0;
       var entity = level.getBlockEntity(pos);
@@ -90,5 +100,26 @@ public abstract class PolymorphInWorldMessageMixin {
             selectedIndex + 1,
             choices.options().size())
         .withStyle(ChatFormatting.AQUA);
+  }
+  private static void polymorphicDelight$syncCampfireTime(ServerLevel level, BlockPos pos, int slot) {
+    if (!(level.getBlockEntity(pos) instanceof CampfireBlockEntity fire)
+        || slot < 0 || slot >= fire.getItems().size()
+        || !(PolymorphApi.getInstance().getBlockEntityRecipeData(fire) instanceof CampfireRecipeData data)) return;
+    Identifier selected = data.getSlotPick(slot);
+    if (selected == null) return;
+    ItemStack stack = fire.getItems().get(slot);
+    if (stack.isEmpty()) return;
+    for (var recipe : CampfireRecipeSelector.getMatches(level, stack)) {
+      if (!recipe.id().identifier().equals(selected)) continue;
+      CampfireCookingTimesAccess times = (CampfireCookingTimesAccess) fire;
+      int[] elapsed = times.polymorphicDelight$getCookingProgress();
+      int[] duration = times.polymorphicDelight$getCookingTime();
+      int next = Math.max(1, recipe.value().cookingTime());
+      elapsed[slot] = CampfireRecipeSelector.rescaleProgress(elapsed[slot], duration[slot], next);
+      duration[slot] = next;
+      fire.setChanged();
+      level.sendBlockUpdated(pos, fire.getBlockState(), fire.getBlockState(), Block.UPDATE_CLIENTS);
+      break;
+    }
   }
 }

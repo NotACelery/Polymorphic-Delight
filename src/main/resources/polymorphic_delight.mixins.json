@@ -4,6 +4,7 @@
   "package": "dev.celerbi.polymorphicdelight.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "PolymorphConflictReportMixin",
     "CampfireCookingTimesAccess",
     "CookingPotBlockEntityMixin",
     "CuttingBoardBlockEntityMixin",

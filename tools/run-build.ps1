@@ -1,4 +1,8 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+# PD_BUILD_CONSOLE_V4
+. (Join-Path $PSScriptRoot 'build-console.ps1')
+
 $ProgressPreference = 'SilentlyContinue'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $project
@@ -208,6 +212,7 @@ try {
     if (-not $jdkHome) {
         throw 'No se encontro un JDK 25 valido con java.exe y javac.exe.'
     }
+    $jdkHome = $jdkHome.TrimEnd([char[]]@('\', '/'))
     $env:JAVA_HOME = $jdkHome
     $env:Path = (Join-Path $jdkHome 'bin') + ';' + $env:Path
     Write-Host "JDK 25 seleccionado: $jdkHome" -ForegroundColor Green
@@ -217,33 +222,20 @@ try {
 
     $gradle = Get-GradleExecutable
     Write-Host 'Comprobando Java usado por Gradle...'
-    $previousErrorAction = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = 'Continue'
-        & $gradle '--version' 2>&1 | ForEach-Object { Write-Host $_ }
-        $gradleVersionExitCode = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousErrorAction
-    }
+    $gradleVersionExitCode = Invoke-PdGradle -Executable $gradle -Version
     if ($gradleVersionExitCode -ne 0) { throw 'Gradle no pudo iniciar con Java 25.' }
 
     $propertiesText = Get-Content -LiteralPath (Join-Path $project 'gradle.properties') -Raw
     $versionMatch = [regex]::Match($propertiesText, '(?m)^\s*mod_version\s*=\s*([^\s#]+)')
     if (-not $versionMatch.Success) { throw 'No existe mod_version en gradle.properties.' }
-    $releaseFile = "polymorphic_delight-$($versionMatch.Groups[1].Value).jar"
+    $minecraftMatch = [regex]::Match($propertiesText, '(?m)^\s*minecraft_version\s*=\s*([^\s#]+)')
+    if (-not $minecraftMatch.Success) { throw 'No existe minecraft_version en gradle.properties.' }
+    $releaseFile = "polymorphic_delight-$($versionMatch.Groups[1].Value)-fabric-$($minecraftMatch.Groups[1].Value).jar"
 
     Write-Host ''
     Write-Host '--- Compilando Fabric 26.2 ---' -ForegroundColor Cyan
     Write-Host "Registro completo de Gradle: $gradleLog"
-    $arguments = @('--no-daemon', '--console=plain', '--stacktrace', "-Dorg.gradle.java.home=$jdkHome", 'clean', 'build')
-    $previousErrorAction = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = 'Continue'
-        & $gradle @arguments 2>&1 | Tee-Object -FilePath $gradleLog
-        $buildExitCode = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousErrorAction
-    }
+    $buildExitCode = Invoke-PdGradle -Executable $gradle -LogPath $gradleLog
     if ($buildExitCode -ne 0) {
         throw "Gradle termino con codigo $buildExitCode. Revisa $gradleLog"
     }

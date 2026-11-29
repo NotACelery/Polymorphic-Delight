@@ -40,7 +40,7 @@ public abstract class SkilletBlockEntityMixin implements CampfireSelectionAccess
       ItemStack stack,
       ServerLevel level,
       CallbackInfoReturnable<Optional<RecipeHolder<CampfireCookingRecipe>>> cir) {
-    if (polymorphicDelight$selections.get(0) != null)
+    if (polymorphicDelight$selections.get(0) != null || CampfireRecipeSelector.hasPackPreference(level, stack))
       cir.setReturnValue(CampfireRecipeSelector.resolve(level, stack, 0, this));
   }
 

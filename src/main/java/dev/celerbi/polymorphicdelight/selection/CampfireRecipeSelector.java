@@ -1,5 +1,12 @@
 package dev.celerbi.polymorphicdelight.selection;
 
+import java.util.ArrayList;
+
+import java.util.LinkedHashSet;
+
+import dev.celerbi.polymorphicdelight.access.StoveGlobalChoiceAccess;
+
+import com.illusivesoulworks.polymorph.common.priority.RecipePriority;
 import dev.celerbi.polymorphicdelight.access.CampfireSelectionAccess;
 import java.util.List;
 import java.util.Optional;
@@ -39,7 +46,38 @@ public final class CampfireRecipeSelector {
       }
       access.polymorphicDelight$getSelections().clear(slot);
     }
-    return Optional.of(matches.get(0));
+    var ranked = ranked(matches);
+    if (ranked != null) return Optional.of(ranked);
+    return level.recipeAccess().getRecipeFor(RecipeType.CAMPFIRE_COOKING, new SingleRecipeInput(stack), level);
+  }
+
+  public static RecipeHolder<CampfireCookingRecipe> preferred(
+      List<RecipeHolder<CampfireCookingRecipe>> matches) {
+    if (matches.isEmpty()) throw new IllegalArgumentException("Expected at least one recipe");
+    var ranked = ranked(matches);
+    return ranked == null ? matches.get(0) : ranked;
+  }
+
+  public static RecipeHolder<CampfireCookingRecipe> ranked(List<RecipeHolder<CampfireCookingRecipe>> matches) {
+    RecipeHolder<CampfireCookingRecipe> chosen = null;
+    int rank = Integer.MAX_VALUE;
+    for (RecipeHolder<CampfireCookingRecipe> candidate : matches) {
+      int candidateRank = RecipePriority.packRank(candidate.id().identifier().getNamespace());
+      if (candidateRank < rank) {
+        rank = candidateRank;
+        chosen = candidate;
+      }
+    }
+    return chosen;
+  }
+
+  public static boolean hasPackPreference(ServerLevel level, ItemStack stack) {
+    if (!RecipePriority.hasPackNamespaces()) return false;
+    for (RecipeHolder<CampfireCookingRecipe> candidate : getMatches(level, stack)) {
+      if (RecipePriority.packRank(candidate.id().identifier().getNamespace()) < Integer.MAX_VALUE)
+        return true;
+    }
+    return false;
   }
 
   public static Optional<SelectionResult> cycle(
@@ -50,10 +88,21 @@ public final class CampfireRecipeSelector {
       List<RecipeHolder<CampfireCookingRecipe>> matches) {
     if (slots.isEmpty() || matches.size() < 2) return Optional.empty();
     int current = 0;
-    Identifier id = access.polymorphicDelight$getSelections().get(slots.get(0));
-    if (id == null) {
-      if (!matches.isEmpty()) id = matches.get(0).id().identifier();
+    var eligible = new LinkedHashSet<Identifier>();
+    for (var candidate : matches) eligible.add(candidate.id().identifier());
+    var rankedDefault = ranked(matches);
+    Identifier fallback = rankedDefault == null
+        ? level.recipeAccess().getRecipeFor(RecipeType.CAMPFIRE_COOKING, new SingleRecipeInput(stack), level)
+            .map(recipe -> recipe.id().identifier()).orElse(matches.get(0).id().identifier())
+        : rankedDefault.id().identifier();
+    List<Identifier> votes = new ArrayList<>();
+    for (int slot : slots) {
+      Identifier pick = access.polymorphicDelight$getSelections().get(slot);
+      votes.add(pick != null && eligible.contains(pick) ? pick : fallback);
     }
+    Identifier remembered = access instanceof StoveGlobalChoiceAccess memory
+        ? memory.polymorphicDelight$getGlobalChoice() : null;
+    Identifier id = MajoritySelection.choose(votes, eligible, remembered);
     for (int i = 0; i < matches.size(); i++) {
       if (matches.get(i).id().identifier().equals(id)) {
         current = i;
@@ -72,6 +121,8 @@ public final class CampfireRecipeSelector {
       access.polymorphicDelight$setCookingTime(slot, newTime);
       access.polymorphicDelight$getSelections().set(slot, recipe.id().identifier());
     }
+    if (slots.size() > 1 && access instanceof StoveGlobalChoiceAccess memory)
+      memory.polymorphicDelight$setGlobalChoice(recipe.id().identifier());
     ItemStack output = recipe.value().assemble(new SingleRecipeInput(stack));
     return Optional.of(new SelectionResult(output, next, matches.size(), slots.size()));
   }
