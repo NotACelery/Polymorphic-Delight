@@ -43,5 +43,5 @@ tasks.named('jar', Jar) {
     from('LICENSE') {
         rename { "LICENSE_${project.base.archivesName.get()}" }
     }
-    archiveFileName = "polymorphic_delight-${project.mod_version}.jar"
+    archiveFileName = "polymorphic_delight-${project.mod_version}-fabric-${project.minecraft_version}.jar"
 }

@@ -11,8 +11,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
@@ -23,7 +24,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import vectorwing.farmersdelight.common.block.entity.CuttingBoardBlockEntity;
 import vectorwing.farmersdelight.common.crafting.CuttingBoardRecipe;
 import vectorwing.farmersdelight.common.crafting.CuttingBoardRecipeInput;
-import vectorwing.farmersdelight.common.registry.ModItems;
 import vectorwing.farmersdelight.common.registry.ModRecipeTypes;
 
 public final class CuttingBoardInWorldProvider implements IInWorldProvider {
@@ -39,15 +39,6 @@ public final class CuttingBoardInWorldProvider implements IInWorldProvider {
       SPOTS[i] = corner.turned(i);
     }
   }
-
-  private static final List<Supplier<Item>> KNIVES =
-      List.of(
-          ModItems.FLINT_KNIFE,
-          ModItems.COPPER_KNIFE,
-          ModItems.IRON_KNIFE,
-          ModItems.GOLDEN_KNIFE,
-          ModItems.DIAMOND_KNIFE,
-          ModItems.NETHERITE_KNIFE);
 
   private final IChoiceStore store =
       new IChoiceStore() {
@@ -72,22 +63,55 @@ public final class CuttingBoardInWorldProvider implements IInWorldProvider {
     return PolymorphApi.getInstance().getBlockEntityRecipeData(board);
   }
 
-  private static List<RecipeHolder<CuttingBoardRecipe>> matches(
-      ServerLevel level, CuttingBoardBlockEntity board) {
-    if (board.isEmpty() || board.isItemCarvingBoard()) return List.of();
+  private record Preview(int tick, long generation, ItemStack input, List<Option> options) {}
+  private static final Map<CuttingBoardBlockEntity, Preview> PREVIEWS = new WeakHashMap<>();
+  private static final Map<CuttingBoardBlockEntity, ItemStack> OBSERVED_TOOLS = new WeakHashMap<>();
 
-    Map<Identifier, RecipeHolder<CuttingBoardRecipe>> candidates = new LinkedHashMap<>();
-    for (Supplier<Item> knife : KNIVES) {
-      var input = new CuttingBoardRecipeInput(board.getStoredItem(), new ItemStack(knife.get()));
-      for (var recipe : RecipeMatches.find(level, ModRecipeTypes.CUTTING.get(), input)) {
-        if (recipe.value().getTool().test(new ItemStack(knife.get()))) {
-          candidates.putIfAbsent(recipe.id().identifier(), recipe);
-        }
+  public static void rememberTool(CuttingBoardBlockEntity board, ItemStack tool) {
+    OBSERVED_TOOLS.put(board, tool.copy());
+    PREVIEWS.remove(board);
+  }
+
+  private static List<Option> options(ServerLevel level, CuttingBoardBlockEntity board) {
+    if (board.isEmpty() || board.isItemCarvingBoard()) {
+      PREVIEWS.remove(board);
+      return List.of();
+    }
+    ItemStack stored = board.getStoredItem();
+    int tick = level.getServer().getTickCount();
+    long generation = RecipeMatches.generation();
+    Preview cached = PREVIEWS.get(board);
+    if (cached != null && cached.tick() == tick && cached.generation() == generation
+        && ItemStack.matches(cached.input(), stored)) return cached.options();
+    Map<Item, Map<Identifier, Option>> byTool = new LinkedHashMap<>();
+    for (RecipeHolder<CuttingBoardRecipe> entry : RecipeMatches.candidates(level, ModRecipeTypes.CUTTING.get())) {
+      CuttingBoardRecipe recipe = entry.value();
+      if (!recipe.getInput().test(stored)) continue;
+      for (Holder<Item> tool : recipe.getTool().items().toList()) {
+        Item item = tool.value();
+        var input = new CuttingBoardRecipeInput(stored, new ItemStack(item));
+        if (!recipe.matches(input, level)) continue;
+        ItemStack result = recipe.assemble(input);
+        if (!result.isEmpty()) byTool.computeIfAbsent(item, ignored -> new LinkedHashMap<>())
+            .putIfAbsent(entry.id().identifier(), new Option(entry.id().identifier(), result));
       }
     }
-    return candidates.values().stream()
-        .sorted(java.util.Comparator.comparing(r -> r.id().identifier().toString()))
-        .toList();
+    Map<Identifier, Option> conflicting = new LinkedHashMap<>();
+    for (var group : byTool.values()) if (group.size() > 1) group.forEach(conflicting::putIfAbsent);
+    ItemStack observed = OBSERVED_TOOLS.get(board);
+    if (observed != null && !observed.isEmpty()) {
+      var input = new CuttingBoardRecipeInput(stored, observed);
+      Map<Identifier, Option> actual = new LinkedHashMap<>();
+      for (var entry : RecipeMatches.find(level, ModRecipeTypes.CUTTING.get(), input)) {
+        ItemStack result = entry.value().assemble(input);
+        if (!result.isEmpty()) actual.putIfAbsent(entry.id().identifier(), new Option(entry.id().identifier(), result));
+      }
+      if (actual.size() > 1) actual.forEach(conflicting::put);
+    }
+    List<Option> result = conflicting.values().stream()
+        .sorted(java.util.Comparator.comparing(option -> option.id().toString())).toList();
+    PREVIEWS.put(board, new Preview(tick, generation, stored.copy(), result));
+    return result;
   }
 
   @Override
@@ -104,22 +128,8 @@ public final class CuttingBoardInWorldProvider implements IInWorldProvider {
   public Choices choices(ServerLevel level, BlockPos pos, BlockState state, int index) {
     if (index < 0 || index >= CORNERS) return null;
     if (!(level.getBlockEntity(pos) instanceof CuttingBoardBlockEntity board)) return null;
-    var matches = matches(level, board);
-    if (matches.size() < 2) return null;
-    List<Option> options = new ArrayList<>(matches.size());
-    for (var entry : matches) {
-
-      ItemStack result = ItemStack.EMPTY;
-      for (Supplier<Item> knife : KNIVES) {
-        var input = new CuttingBoardRecipeInput(board.getStoredItem(), new ItemStack(knife.get()));
-        if (entry.value().matches(input, level)
-            && entry.value().getTool().test(new ItemStack(knife.get()))) {
-          result = entry.value().assemble(input);
-          break;
-        }
-      }
-      if (!result.isEmpty()) options.add(new Option(entry.id().identifier(), result));
-    }
+    TrackedIndicators.track(board);
+    List<Option> options = options(level, board);
     if (options.size() < 2) return null;
     var data = recipeData(level, pos);
     return new Choices(KEYS[index], options, data == null ? null : data.getSelectedRecipeId());

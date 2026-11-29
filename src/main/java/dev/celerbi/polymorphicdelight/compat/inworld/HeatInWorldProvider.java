@@ -1,5 +1,7 @@
 package dev.celerbi.polymorphicdelight.compat.inworld;
 
+import net.minecraft.world.item.crafting.RecipeType;
+
 import com.illusivesoulworks.polymorph.api.inworld.Choices;
 import com.illusivesoulworks.polymorph.api.inworld.IChoiceStore;
 import com.illusivesoulworks.polymorph.api.inworld.IInWorldProvider;
@@ -57,16 +59,13 @@ public final class HeatInWorldProvider implements IInWorldProvider {
   }
 
   private final boolean stove;
+  private final boolean addonGlobalOnly;
   private final IChoiceStore store =
       new IChoiceStore() {
         @Override
         public Identifier get(Level level, BlockPos pos, Identifier key) {
           BlockEntity entity = level.getBlockEntity(pos);
-          if (isGlobalKey(key)) {
-            return entity instanceof StoveGlobalChoiceAccess access
-                ? access.polymorphicDelight$getGlobalChoice()
-                : null;
-          }
+          if (isGlobalKey(key)) return null;
           int slot = slotOf(key);
           if (slot < 0 || !(entity instanceof CampfireSelectionAccess access)) return null;
           return access.polymorphicDelight$getSelections().get(slot);
@@ -75,13 +74,7 @@ public final class HeatInWorldProvider implements IInWorldProvider {
         @Override
         public void set(Level level, BlockPos pos, Identifier key, Identifier selected) {
           BlockEntity entity = level.getBlockEntity(pos);
-          if (isGlobalKey(key)) {
-            if (entity instanceof StoveGlobalChoiceAccess access) {
-              access.polymorphicDelight$setGlobalChoice(selected);
-              entity.setChanged();
-            }
-            return;
-          }
+          if (isGlobalKey(key)) return;
           int slot = slotOf(key);
           if (slot < 0 || !(entity instanceof CampfireSelectionAccess access)) return;
           access.polymorphicDelight$getSelections().set(slot, selected);
@@ -90,7 +83,12 @@ public final class HeatInWorldProvider implements IInWorldProvider {
       };
 
   public HeatInWorldProvider(boolean stove) {
+    this(stove, false);
+  }
+
+  public HeatInWorldProvider(boolean stove, boolean addonGlobalOnly) {
     this.stove = stove;
+    this.addonGlobalOnly = addonGlobalOnly;
   }
 
   private boolean isGlobalKey(Identifier key) {
@@ -111,9 +109,12 @@ public final class HeatInWorldProvider implements IInWorldProvider {
 
   private ItemStack stack(BlockEntity entity, int slot) {
     if (stove && entity instanceof AbstractStoveBlockEntity stoveEntity) {
-      return slot >= 0 && slot < stoveEntity.getItems().getSlotCount()
-          ? stoveEntity.getItems().getStackInSlot(slot)
-          : ItemStack.EMPTY;
+      if (slot < 0 || slot >= stoveEntity.getItems().getSlotCount()) return ItemStack.EMPTY;
+      ItemStack input = stoveEntity.getItems().getStackInSlot(slot);
+      if (input.isEmpty()) return input;
+      return stoveEntity.getCookingRecipe(input)
+          .filter(recipe -> recipe.value().getType() == RecipeType.CAMPFIRE_COOKING)
+          .isPresent() ? input : ItemStack.EMPTY;
     }
     if (!stove && slot == 0 && entity instanceof SkilletBlockEntity skillet) {
       return skillet.getStoredStack();
@@ -123,7 +124,7 @@ public final class HeatInWorldProvider implements IInWorldProvider {
 
   @Override
   public int count(BlockState state) {
-    return stove ? STOVE_TOTAL : CARDINAL_FACES;
+    return stove ? (addonGlobalOnly ? CARDINAL_FACES : STOVE_TOTAL) : CARDINAL_FACES;
   }
 
   @Override
@@ -133,11 +134,12 @@ public final class HeatInWorldProvider implements IInWorldProvider {
 
   @Override
   public Choices choices(ServerLevel level, BlockPos pos, BlockState state, int index) {
-    if (index < 0 || index >= (stove ? STOVE_TOTAL : CARDINAL_FACES)) return null;
+    if (index < 0 || index >= count(state)) return null;
     BlockEntity entity = level.getBlockEntity(pos);
     if (!(entity instanceof CampfireSelectionAccess access)) return null;
-    if (stove && index >= STOVE_SLOTS) {
-      return globalChoices(level, entity, access, index - STOVE_SLOTS);
+    TrackedIndicators.track(entity);
+    if (stove && (addonGlobalOnly || index >= STOVE_SLOTS)) {
+      return globalChoices(level, entity, access, addonGlobalOnly ? index : index - STOVE_SLOTS);
     }
     int slot = stove ? index : 0;
     ItemStack inputStack = stack(entity, slot);
@@ -151,7 +153,16 @@ public final class HeatInWorldProvider implements IInWorldProvider {
     }
     if (options.size() < 2) return null;
     Identifier key = stove ? STOVE_KEYS[slot] : SKILLET_KEYS[index];
-    return new Choices(key, options, access.polymorphicDelight$getSelections().get(slot));
+    Identifier chosen = access.polymorphicDelight$getSelections().get(slot);
+    if (chosen == null || options.stream().noneMatch(option -> option.id().equals(access.polymorphicDelight$getSelections().get(slot)))) {
+      var ranked = CampfireRecipeSelector.ranked(matches);
+      chosen = entity instanceof AbstractStoveBlockEntity stoveEntity
+          ? stoveEntity.getCookingRecipe(inputStack).map(recipe -> recipe.id().identifier()).orElse(options.get(0).id())
+          : ranked != null ? ranked.id().identifier()
+              : level.recipeAccess().getRecipeFor(RecipeType.CAMPFIRE_COOKING, new SingleRecipeInput(inputStack), level)
+                  .map(recipe -> recipe.id().identifier()).orElse(options.get(0).id());
+    }
+    return new Choices(key, options, chosen);
   }
 
   private Choices globalChoices(
@@ -161,7 +172,8 @@ public final class HeatInWorldProvider implements IInWorldProvider {
     Map<Identifier, Option> common = new LinkedHashMap<>();
     List<Identifier> votes = new ArrayList<>();
     boolean first = true;
-    for (int slot = 0; slot < STOVE_SLOTS; slot++) {
+    int capacity = ((AbstractStoveBlockEntity) entity).getItems().getSlotCount();
+    for (int slot = 0; slot < capacity; slot++) {
       ItemStack input = stack(entity, slot);
       if (input.isEmpty()) continue;
       var recipes = CampfireRecipeSelector.getMatches(level, input);
@@ -184,17 +196,15 @@ public final class HeatInWorldProvider implements IInWorldProvider {
       votes.add(
           selected != null && available.containsKey(selected)
               ? selected
-              : available.keySet().iterator().next());
+              : ((AbstractStoveBlockEntity) entity).getCookingRecipe(input)
+                  .map(recipe -> recipe.id().identifier()).filter(available::containsKey)
+                  .orElse(available.keySet().iterator().next()));
     }
     if (common.size() < 2) return null;
     Identifier chosen =
         MajoritySelection.choose(
             votes, common.keySet(), memory.polymorphicDelight$getGlobalChoice());
     if (chosen == null) return null;
-    if (!chosen.equals(memory.polymorphicDelight$getGlobalChoice())) {
-      memory.polymorphicDelight$setGlobalChoice(chosen);
-      entity.setChanged();
-    }
     return new Choices(STOVE_GLOBAL_KEYS[face], List.copyOf(common.values()), chosen);
   }
 
@@ -206,8 +216,9 @@ public final class HeatInWorldProvider implements IInWorldProvider {
   @Override
   public IndicatorSpot spot(BlockState state, int index) {
     if (!stove) return SKILLET_SPOTS[Math.max(0, Math.min(index, CARDINAL_FACES - 1))];
-    if (index < STOVE_SLOTS) return STOVE_SPOTS[Math.max(0, index)];
-    return STOVE_GLOBAL_SPOTS[Math.max(0, Math.min(index - STOVE_SLOTS, CARDINAL_FACES - 1))];
+    if (!addonGlobalOnly && index < STOVE_SLOTS) return STOVE_SPOTS[Math.max(0, index)];
+    int face = addonGlobalOnly ? index : index - STOVE_SLOTS;
+    return STOVE_GLOBAL_SPOTS[Math.max(0, Math.min(face, CARDINAL_FACES - 1))];
   }
 
   @Override
@@ -237,14 +248,18 @@ public final class HeatInWorldProvider implements IInWorldProvider {
       Identifier id) {
 
     boolean changed = false;
-    for (int slot = 0; slot < STOVE_SLOTS; slot++) {
+    int capacity = ((AbstractStoveBlockEntity) entity).getItems().getSlotCount();
+    for (int slot = 0; slot < capacity; slot++) {
       ItemStack input = stack(entity, slot);
       if (input.isEmpty()) continue;
       var recipes = CampfireRecipeSelector.getMatches(level, input);
       if (recipes.size() < 2) continue;
       changed |= applySlot(level, entity, access, slot, id);
     }
-    if (changed) notifyChanged(level, pos, entity);
+    if (changed) {
+      if (entity instanceof StoveGlobalChoiceAccess memory) memory.polymorphicDelight$setGlobalChoice(id);
+      notifyChanged(level, pos, entity);
+    }
   }
 
   private static void notifyChanged(ServerLevel level, BlockPos pos, BlockEntity entity) {
