@@ -4,6 +4,7 @@ import dev.celerbi.polymorphicdelight.client.PolymorphicDelightClient;
 import dev.celerbi.polymorphicdelight.compat.CuttingBoardSelectionHandler;
 import dev.celerbi.polymorphicdelight.compat.HeatDeviceSelectionHandler;
 import dev.celerbi.polymorphicdelight.compat.PolymorphCompat;
+import dev.celerbi.polymorphicdelight.server.ConflictReportCommand;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
@@ -25,6 +26,7 @@ public final class PolymorphicDelight {
         modEventBus.addListener(this::commonSetup);
         NeoForge.EVENT_BUS.addListener(CuttingBoardSelectionHandler::onRightClickBlock);
         NeoForge.EVENT_BUS.addListener(HeatDeviceSelectionHandler::onRightClickBlock);
+        NeoForge.EVENT_BUS.addListener(ConflictReportCommand::onRegisterCommands);
 
         if (FMLEnvironment.dist == Dist.CLIENT) {
             modEventBus.addListener(PolymorphicDelightClient::clientSetup);

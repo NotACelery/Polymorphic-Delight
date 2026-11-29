@@ -1,6 +1,7 @@
 package dev.celerbi.polymorphicdelight.mixin;
 
 import dev.celerbi.polymorphicdelight.access.CampfireSelectionAccess;
+import dev.celerbi.polymorphicdelight.selection.LegacyRecipePriority;
 import dev.celerbi.polymorphicdelight.selection.CampfireRecipeSelector;
 import dev.celerbi.polymorphicdelight.selection.SlotRecipeSelections;
 import net.minecraft.core.HolderLookup;
@@ -43,7 +44,8 @@ public abstract class SkilletBlockEntityMixin implements CampfireSelectionAccess
     ) {
         SkilletBlockEntity skillet = (SkilletBlockEntity) (Object) this;
         Level level = skillet.getLevel();
-        if (level == null || polymorphicDelight$selections.get(0) == null) {
+        if (level == null || (polymorphicDelight$selections.get(0) == null
+            && !LegacyRecipePriority.hasPackPriorities())) {
             return;
         }
 

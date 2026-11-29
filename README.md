@@ -62,6 +62,11 @@ The Gradle source project can also be built directly with `gradle build` using J
 - [Polymorph](https://github.com/illusivesoulworks/polymorph) by Illusive Soulworks
 - [Polymorph+](https://github.com/Aminoquiz/polymorph_plus) by Aminoquiz
 
+## What's new in 1.0.1
+
+- `/polymorph conflicts` now includes Polymorphic Delight recipes in `logs/conflicts.log`. Use `/polydelight conflicts` for a separate report covering just this mod.
+- Release JAR: `dist/polymorphic_delight-1.0.1-neoforge-1.21.1.jar`.
+
 ## License
 
 Polymorphic Delight is licensed under the [MIT License](LICENSE).

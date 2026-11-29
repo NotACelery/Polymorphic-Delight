@@ -4,6 +4,7 @@
   "package": "dev.celerbi.polymorphicdelight.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "PolymorphConflictReportMixin",
     "AbstractStoveBlockEntityMixin",
     "CampfireBlockEntityMixin",
     "CookingPotBlockEntityMixin",

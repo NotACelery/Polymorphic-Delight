@@ -1,5 +1,9 @@
 package dev.celerbi.polymorphicdelight.mixin;
 
+import net.minecraft.resources.ResourceLocation;
+
+import dev.celerbi.polymorphicdelight.compat.NativeCampfireCompat;
+
 import dev.celerbi.polymorphicdelight.access.CampfireSelectionAccess;
 import dev.celerbi.polymorphicdelight.selection.CampfireRecipeSelector;
 import dev.celerbi.polymorphicdelight.selection.SlotRecipeSelections;
@@ -87,7 +91,7 @@ public abstract class CampfireBlockEntityMixin implements CampfireSelectionAcces
 
         CampfireBlockEntityMixin mixin = (CampfireBlockEntityMixin) (Object) campfire;
         int slot = mixin.polymorphicDelight$findCurrentCookingSlot(input.item());
-        if (slot < 0 || mixin.polymorphicDelight$selections.get(slot) == null) {
+        if (slot < 0 || mixin.polymorphicDelight$getSelections().get(slot) == null) {
             return quickCheck.getRecipeFor(input, lookupLevel);
         }
 
@@ -173,7 +177,7 @@ public abstract class CampfireBlockEntityMixin implements CampfireSelectionAcces
 
     @Override
     public SlotRecipeSelections polymorphicDelight$getSelections() {
-        return polymorphicDelight$selections;
+        return polymorphicDelight$selections.bindCampfire((CampfireBlockEntity) (Object) this);
     }
 
     @Override
@@ -194,5 +198,34 @@ public abstract class CampfireBlockEntityMixin implements CampfireSelectionAcces
     @Override
     public void polymorphicDelight$setCookingTime(int slot, int value) {
         cookingTime[slot] = value;
+    }
+    @Unique
+    private final ResourceLocation[] polymorphicDelight$lastNativePick = new ResourceLocation[4];
+
+    @Inject(method = "cookTick", at = @At("HEAD"))
+    private static void polymorphicDelight$syncNativeTimer(Level level, BlockPos pos,
+            BlockState state, CampfireBlockEntity fire, CallbackInfo ci) {
+        if (NativeCampfireCompat.data(fire) == null) return;
+        CampfireBlockEntityMixin mixin = (CampfireBlockEntityMixin) (Object) fire;
+        SlotRecipeSelections choices = mixin.polymorphicDelight$getSelections();
+        for (int slot = 0; slot < fire.getItems().size(); slot++) {
+            ItemStack item = fire.getItems().get(slot);
+            ResourceLocation id = item.isEmpty() ? null : choices.get(slot);
+            if (java.util.Objects.equals(id, mixin.polymorphicDelight$lastNativePick[slot])) continue;
+            mixin.polymorphicDelight$lastNativePick[slot] = id;
+            if (id == null) continue;
+            for (var recipe : CampfireRecipeSelector.getMatches(level, item)) {
+                if (!recipe.id().equals(id)) continue;
+                int duration = Math.max(1, recipe.value().getCookingTime());
+                int previous = mixin.polymorphicDelight$getCookingTime(slot);
+                if (duration != previous) {
+                    mixin.polymorphicDelight$setCookingProgress(slot, CampfireRecipeSelector.rescaleProgress(
+                        mixin.polymorphicDelight$getCookingProgress(slot), previous, duration));
+                    mixin.polymorphicDelight$setCookingTime(slot, duration);
+                    fire.setChanged();
+                }
+                break;
+            }
+        }
     }
 }
