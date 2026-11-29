@@ -1,4 +1,8 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+# PD_BUILD_CONSOLE_V4
+. (Join-Path $PSScriptRoot 'build-console.ps1')
+
 $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $ProjectDir
 $LogDir = Join-Path $ProjectDir 'build-logs'
@@ -119,9 +123,6 @@ function Resolve-Gradle {
     $wrapper = Join-Path $ProjectDir 'gradlew.bat'
     if (Test-Path -LiteralPath $wrapper -PathType Leaf) { return $wrapper }
 
-    $installed = Get-Command gradle.bat -ErrorAction SilentlyContinue
-    if ($installed) { return $installed.Source }
-
     $version = '8.8'
     $distRoot = Join-Path $ProjectDir '.gradle-dist'
     $gradleHome = Join-Path $distRoot "gradle-$version"
@@ -146,6 +147,7 @@ try {
     if (-not $jdkHome) { $jdkHome = Bootstrap-Jdk17 }
     if (-not $jdkHome) { throw 'No pude preparar ni detectar un JDK 17 valido.' }
 
+    $jdkHome = $jdkHome.TrimEnd([char[]]@('\', '/'))
     $env:JAVA_HOME = $jdkHome
     $env:Path = (Join-Path $jdkHome 'bin') + ';' + $env:Path
     Write-Log "JDK 17: $jdkHome"
@@ -158,9 +160,7 @@ try {
     Write-Log 'Ejecutando: clean build --no-daemon --stacktrace --console=plain'
     Write-Host ''
 
-    $cmdLine = 'call "' + $gradle + '" clean build --no-daemon --stacktrace --console=plain 2>&1'
-    & $env:ComSpec /d /s /c $cmdLine | Tee-Object -FilePath $LogPath -Append
-    $rc = $LASTEXITCODE
+    $rc = Invoke-PdGradle -Executable $gradle -LogPath $LogPath -Append
     if ($null -eq $rc) { $rc = 1 }
     if ($rc -ne 0) {
         Write-Log "Gradle termino con codigo $rc"

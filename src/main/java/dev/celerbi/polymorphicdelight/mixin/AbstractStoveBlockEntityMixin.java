@@ -1,6 +1,11 @@
 package dev.celerbi.polymorphicdelight.mixin;
 
+import net.minecraft.world.item.crafting.RecipeType;
+
+import net.minecraft.world.item.crafting.CampfireCookingRecipe;
+
 import dev.celerbi.polymorphicdelight.access.CampfireSelectionAccess;
+import dev.celerbi.polymorphicdelight.selection.LegacyRecipePriority;
 import dev.celerbi.polymorphicdelight.selection.CampfireRecipeSelector;
 import dev.celerbi.polymorphicdelight.selection.SlotRecipeSelections;
 import java.util.Optional;
@@ -68,10 +73,12 @@ public abstract class AbstractStoveBlockEntityMixin implements CampfireSelection
     ) {
         ItemStack expected = input.getItem(0);
         int slot = polymorphicDelight$findCurrentCookingSlot(expected);
-        if (slot < 0 || polymorphicDelight$selections.get(slot) == null) {
-            return quickCheck.getRecipeFor(input, level);
-        }
-        return CampfireRecipeSelector.resolve(level, expected, slot, this);
+        var nativeRecipe = quickCheck.getRecipeFor(input, level);
+        if (slot < 0 || nativeRecipe.isEmpty() || nativeRecipe.get().getType() != RecipeType.CAMPFIRE_COOKING)
+            return nativeRecipe;
+        if (polymorphicDelight$selections.get(slot) == null) return nativeRecipe;
+        var selected = CampfireRecipeSelector.resolve(level, expected, slot, this);
+        return selected.isPresent() ? selected : nativeRecipe;
     }
 
     @Inject(method = "cookAndOutputItems", at = @At("RETURN"), remap = false)
@@ -164,5 +171,51 @@ public abstract class AbstractStoveBlockEntityMixin implements CampfireSelection
     @Override
     public void polymorphicDelight$setCookingTime(int slot, int value) {
         cookingTime[slot] = value;
+    }
+    @Unique private int polymorphicDelight$insertingSlot = -1;
+
+    @Inject(method = "getCookingRecipe", at = @At("RETURN"), cancellable = true, remap = false)
+    private void polymorphicDelight$preferredAtInsertion(ItemStack stack,
+            CallbackInfoReturnable<Optional<? extends AbstractCookingRecipe>> cir) {
+        var nativeRecipe = cir.getReturnValue();
+        if (nativeRecipe.isEmpty() || nativeRecipe.get().getType() != RecipeType.CAMPFIRE_COOKING) return;
+        AbstractStoveBlockEntity owner = (AbstractStoveBlockEntity) (Object) this;
+        Level level = owner.getLevel();
+        if (level == null || level.isClientSide()) return;
+        if (!LegacyRecipePriority.hasPackPriorities()) return;
+        var matches = CampfireRecipeSelector.getMatches(level, stack);
+        var preferred = LegacyRecipePriority.preferred(matches, CampfireCookingRecipe::getId);
+        if (preferred != null) cir.setReturnValue(Optional.of(preferred));
+    }
+
+    @Inject(method = "placeFood", at = @At("HEAD"), remap = false)
+    private void polymorphicDelight$captureInsertion(CallbackInfoReturnable<Boolean> cir) {
+        polymorphicDelight$insertingSlot = -1;
+        for (int slot = 0; slot < items.getSlots(); slot++) {
+            if (items.getStackInSlot(slot).isEmpty()) {
+                polymorphicDelight$insertingSlot = slot;
+                break;
+            }
+        }
+    }
+
+    @Inject(method = "placeFood", at = @At("RETURN"), remap = false)
+    private void polymorphicDelight$finishInsertion(CallbackInfoReturnable<Boolean> cir) {
+        int slot = polymorphicDelight$insertingSlot;
+        polymorphicDelight$insertingSlot = -1;
+        if (!cir.getReturnValueZ() || slot < 0 || slot >= items.getSlots()) return;
+        AbstractStoveBlockEntity owner = (AbstractStoveBlockEntity) (Object) this;
+        Level level = owner.getLevel();
+        if (level == null || level.isClientSide()) return;
+        ItemStack stack = items.getStackInSlot(slot);
+        if (stack.isEmpty()) return;
+        polymorphicDelight$selections.clear(slot);
+        var nativeRecipe = owner.getCookingRecipe(stack);
+        if (nativeRecipe.isEmpty() || nativeRecipe.get().getType() != RecipeType.CAMPFIRE_COOKING) return;
+        var recipe = nativeRecipe.get();
+        // Do not override an explicit duration supplied by another addon.
+        if (polymorphicDelight$getCookingTime(slot) != Math.max(1, recipe.getCookingTime())) return;
+        polymorphicDelight$selections.set(slot, recipe.getId());
+        owner.setChanged();
     }
 }

@@ -306,6 +306,7 @@ public final class HeatDeviceSelectionHandler {
 
     private static void markUpdated(Level level, BlockPos pos, BlockEntity blockEntity) {
         blockEntity.setChanged();
+        if (blockEntity instanceof CampfireBlockEntity fire) NativeCampfireCompat.refresh(fire);
         level.sendBlockUpdated(
                 pos,
                 blockEntity.getBlockState(),

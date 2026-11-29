@@ -5,11 +5,14 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "polymorphic_delight.refmap.json",
   "mixins": [
+    "PolymorphConflictReportMixin",
     "AbstractStoveBlockEntityMixin",
     "CampfireBlockEntityMixin",
     "CookingPotBlockEntityMixin",
     "CuttingBoardBlockEntityMixin",
     "SkilletBlockEntityMixin"
   ],
-  "injectors": { "defaultRequire": 1 }
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

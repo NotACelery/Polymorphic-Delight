@@ -1,6 +1,7 @@
 package dev.celerbi.polymorphicdelight.selection;
 
 import dev.celerbi.polymorphicdelight.access.CampfireSelectionAccess;
+import dev.celerbi.polymorphicdelight.selection.LegacyRecipePriority;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.resources.ResourceLocation;
@@ -54,6 +55,8 @@ public final class CampfireRecipeSelector {
             access.polymorphicDelight$getSelections().clear(slot);
         }
 
+        var ranked = LegacyRecipePriority.preferred(matches, CampfireCookingRecipe::getId);
+        if (ranked != null) return Optional.of(ranked);
         return level.getRecipeManager().getRecipeFor(
                 RecipeType.CAMPFIRE_COOKING,
                 new SimpleContainer(inputStack),
@@ -119,6 +122,14 @@ public final class CampfireRecipeSelector {
             }
         }
 
+        var ranked = LegacyRecipePriority.preferred(matches, CampfireCookingRecipe::getId);
+        if (ranked != null) {
+            ResourceLocation rankedId = ranked.getId();
+            for (int index = 0; index < matches.size(); index++) {
+                if (matches.get(index).getId().equals(rankedId)) return index;
+            }
+        }
+
         Optional<CampfireCookingRecipe> defaultRecipe = level.getRecipeManager().getRecipeFor(
                 RecipeType.CAMPFIRE_COOKING,
                 new SimpleContainer(inputStack),
@@ -163,5 +174,9 @@ public final class CampfireRecipeSelector {
             int recipeCount,
             int affectedSlots
     ) {
+    }
+    public static int rescaleProgress(int elapsed, int previousDuration, int newDuration) {
+        if (previousDuration <= 0 || newDuration <= 0) return 0;
+        return Math.max(0, Math.min(newDuration, Math.round((float) elapsed / previousDuration * newDuration)));
     }
 }

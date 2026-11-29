@@ -50,6 +50,11 @@ Only the runtime JAR is intended for installation. Build outputs, caches, local 
 - [Farmer's Delight](https://github.com/vectorwing/FarmersDelight) by vectorwing
 - [Polymorph](https://github.com/illusivesoulworks/polymorph) by Illusive Soulworks
 
+## What's new in 1.0.2
+
+- `/polymorph conflicts` now includes Polymorphic Delight recipes in `logs/conflicts.log`. Use `/polydelight conflicts` for a separate report covering just this mod.
+- Release JAR: `dist/polymorphic_delight-1.0.2-forge-1.20.1.jar`.
+
 ## License
 
 MIT. See `LICENSE`.

@@ -4,6 +4,7 @@ import dev.celerbi.polymorphicdelight.client.PolymorphicDelightClient;
 import dev.celerbi.polymorphicdelight.compat.CuttingBoardSelectionHandler;
 import dev.celerbi.polymorphicdelight.compat.HeatDeviceSelectionHandler;
 import dev.celerbi.polymorphicdelight.compat.PolymorphCompat;
+import dev.celerbi.polymorphicdelight.server.ConflictReportCommand;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -25,6 +26,7 @@ public final class PolymorphicDelight {
         modEventBus.addListener(this::commonSetup);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, CuttingBoardSelectionHandler::onRightClickBlock);
         MinecraftForge.EVENT_BUS.addListener(HeatDeviceSelectionHandler::onRightClickBlock);
+        MinecraftForge.EVENT_BUS.addListener(ConflictReportCommand::onRegisterCommands);
         if (FMLEnvironment.dist == Dist.CLIENT) {
             modEventBus.addListener(PolymorphicDelightClient::clientSetup);
         }
