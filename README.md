@@ -21,6 +21,11 @@ Fabric integration between Farmer's Delight Refabricated and Polymorph+ for Mine
 
 Place the required Farmer's Delight Refabricated, Polymorph+, and Cardinal Components JARs in `libs/`, then run `build.bat`. The release JAR is copied to `dist/`.
 
+## What's new in 1.0.1
+
+- `/polymorph conflicts` now includes Polymorphic Delight recipes in `logs/conflicts.log`. Use `/polydelight conflicts` for a separate report covering just this mod.
+- Release JAR: `dist/polymorphic_delight-1.0.1-fabric-26.1.2.jar`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

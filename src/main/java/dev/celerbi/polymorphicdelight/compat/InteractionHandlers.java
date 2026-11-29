@@ -1,5 +1,9 @@
 package dev.celerbi.polymorphicdelight.compat;
 
+import net.minecraft.world.item.crafting.RecipeType;
+
+import dev.celerbi.polymorphicdelight.compat.inworld.CuttingBoardInWorldProvider;
+
 import com.illusivesoulworks.polymorph.api.PolymorphApi;
 import com.illusivesoulworks.polymorph.api.inworld.PolymorphInWorld;
 import com.illusivesoulworks.polymorph.common.capability.CampfireRecipeData;
@@ -73,6 +77,7 @@ public final class InteractionHandlers {
       return InteractionResult.PASS;
     if (!(level instanceof ServerLevel server)) return InteractionResult.PASS;
     ItemStack tool = player.getMainHandItem();
+    CuttingBoardInWorldProvider.rememberTool(board, tool);
     CuttingBoardRecipeInput input = new CuttingBoardRecipeInput(board.getStoredItem(), tool);
     List<RecipeHolder<CuttingBoardRecipe>> matches =
         RecipeMatches.find(server, ModRecipeTypes.CUTTING.get(), input);
@@ -94,6 +99,7 @@ public final class InteractionHandlers {
     int next = (current + 1) % matches.size();
     var recipe = matches.get(next);
     data.selectRecipe(recipe);
+    board.setChanged();
     PolymorphInWorld.refresh(server, board.getBlockPos());
     ItemStack output = recipe.value().assemble(input);
     player.sendOverlayMessage(
@@ -124,6 +130,13 @@ public final class InteractionHandlers {
     var matches = CampfireRecipeSelector.getMatches(server, stack);
     if (matches.size() < 2) return InteractionResult.PASS;
     var currentId = data.getSlotPick(affected.get(0));
+    if (currentId == null) {
+      var ranked = CampfireRecipeSelector.ranked(matches);
+      currentId = ranked != null ? ranked.id().identifier()
+          : server.recipeAccess().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CAMPFIRE_COOKING,
+              new net.minecraft.world.item.crafting.SingleRecipeInput(stack), server)
+              .map(recipe -> recipe.id().identifier()).orElse(matches.get(0).id().identifier());
+    }
     int current = 0;
     for (int i = 0; i < matches.size(); i++) {
       if (matches.get(i).id().identifier().equals(currentId)) {
@@ -169,7 +182,7 @@ public final class InteractionHandlers {
     List<Integer> affected = selectAffected(player, server, occupied, getter, targetSlot);
     if (affected.isEmpty()) return InteractionResult.PASS;
     ItemStack stack = getter.apply(affected.get(0));
-    if (entity instanceof AbstractStoveBlockEntity stove && stove.getCookingRecipe(stack).isEmpty())
+    if (entity instanceof AbstractStoveBlockEntity stove && !stove.getCookingRecipe(stack).map(recipe -> recipe.value().getType() == RecipeType.CAMPFIRE_COOKING).orElse(false))
       return InteractionResult.PASS;
     var matches = CampfireRecipeSelector.getMatches(server, stack);
     if (matches.size() < 2) return InteractionResult.PASS;

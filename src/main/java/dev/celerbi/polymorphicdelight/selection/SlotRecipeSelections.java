@@ -15,7 +15,8 @@ public final class SlotRecipeSelections {
   }
 
   public void set(int slot, Identifier recipeId) {
-    selections.put(slot, recipeId);
+    if (recipeId == null) selections.remove(slot);
+    else selections.put(slot, recipeId);
   }
 
   public void clear(int slot) {
