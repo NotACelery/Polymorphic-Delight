@@ -3,6 +3,7 @@ package dev.celerbi.polymorphicdelight.mixin;
 import java.util.Optional;
 
 import dev.celerbi.polymorphicdelight.access.CampfireSelectionAccess;
+import dev.celerbi.polymorphicdelight.selection.LegacyRecipePriority;
 import dev.celerbi.polymorphicdelight.selection.CampfireRecipeSelector;
 import dev.celerbi.polymorphicdelight.selection.SlotRecipeSelections;
 import net.minecraft.nbt.CompoundTag;
@@ -32,7 +33,8 @@ public abstract class SkilletBlockEntityMixin implements CampfireSelectionAccess
         CallbackInfoReturnable<Optional<CampfireCookingRecipe>> cir) {
         SkilletBlockEntity skillet = (SkilletBlockEntity)(Object)this;
         Level level = skillet.getLevel();
-        if (level == null || polymorphicDelight$selections.get(0) == null) return;
+        if (level == null || (polymorphicDelight$selections.get(0) == null
+            && !LegacyRecipePriority.hasPackPriorities())) return;
         cir.setReturnValue(CampfireRecipeSelector.resolve(level, input.getItem(0), 0, this));
     }
 

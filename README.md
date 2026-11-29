@@ -31,6 +31,11 @@ The build script selects JDK 21, can provision Gradle 9.4.1, and writes diagnost
 
 The source does not bundle QA recipes. Use an external datapack to create conflicting recipes when testing.
 
+## What's new in 1.0.1
+
+- `/polymorph conflicts` now includes Polymorphic Delight recipes in `logs/conflicts.log`. Use `/polydelight conflicts` for a separate report covering just this mod.
+- Release JAR: `dist/polymorphic_delight-1.0.1-fabric-1.20.1.jar`.
+
 ## License
 
 Polymorphic Delight is licensed under the [MIT License](LICENSE).

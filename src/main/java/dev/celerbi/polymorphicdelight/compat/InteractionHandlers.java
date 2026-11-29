@@ -1,5 +1,7 @@
 package dev.celerbi.polymorphicdelight.compat;
 
+import net.minecraft.world.item.crafting.RecipeType;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -106,7 +108,7 @@ public final class InteractionHandlers {
         }
         ItemStack stack = getter.apply(affected.get(0));
         if (entity instanceof AbstractStoveBlockEntity stove &&
-            stove.getCookingRecipe(stack).isEmpty()) return InteractionResult.PASS;
+            !stove.getCookingRecipe(stack).map(recipe -> recipe.getType() == RecipeType.CAMPFIRE_COOKING).orElse(false)) return InteractionResult.PASS;
         var matches = CampfireRecipeSelector.getMatches(level, stack);
         if (matches.size() < 2) return InteractionResult.PASS;
         if (level.isClientSide()) return InteractionResult.SUCCESS;
@@ -114,6 +116,7 @@ public final class InteractionHandlers {
             level, stack, affected, access, matches);
         if (selected.isEmpty()) return InteractionResult.PASS;
         entity.setChanged();
+        if (entity instanceof CampfireBlockEntity fire) NativeCampfireCompat.refresh(fire);
         BlockPos pos = entity.getBlockPos();
         level.sendBlockUpdated(pos, entity.getBlockState(), entity.getBlockState(), Block.UPDATE_CLIENTS);
         CampfireRecipeSelector.SelectionResult result = selected.get();

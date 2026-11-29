@@ -1,5 +1,9 @@
 ﻿$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# PD_BUILD_CONSOLE_V4
+. (Join-Path $PSScriptRoot 'build-console.ps1')
+
+$ProgressPreference = 'SilentlyContinue'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $project
 $logDirectory = Join-Path $project 'build-logs'
@@ -116,6 +120,7 @@ if (-not $jdkHome) {
 if (-not $jdkHome) {
     throw 'No se encontro un JDK 21 valido (java.exe y javac.exe) despues de la instalacion.'
 }
+$jdkHome = $jdkHome.TrimEnd([char[]]@('\', '/'))
 $env:JAVA_HOME = $jdkHome
 $env:Path = (Join-Path $jdkHome 'bin') + ';' + $env:Path
 Write-Host "JDK 21 seleccionado: $env:JAVA_HOME" -ForegroundColor Green
@@ -182,22 +187,14 @@ Write-Host ''
     }
 
     Write-Host 'Comprobando version de Java de Gradle:'
-    & $gradleExecutable '--version'
-    if ($LASTEXITCODE -ne 0) { throw 'Gradle no pudo iniciar con JDK 21.' }
+    $gradleVersionExitCode = Invoke-PdGradle -Executable $gradleExecutable -Version
+    if ($gradleVersionExitCode -ne 0) { throw 'Gradle no pudo iniciar con JDK 21.' }
 
     Write-Host ''
     Write-Host '--- Compilando JAR unico (Polymorph o Polymorph+) ---' -ForegroundColor Cyan
-    $arguments = @('--no-daemon', '--console=plain', '--stacktrace', "-Dorg.gradle.java.home=$jdkHome", 'clean', 'build')
     $gradleLog = Join-Path $logDirectory "gradle-build-$stamp.log"
     Write-Host "Registro completo de Gradle: $gradleLog"
-    $previousErrorAction = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = 'Continue'
-        & $gradleExecutable @arguments 2>&1 | Tee-Object -FilePath $gradleLog
-        $buildExitCode = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousErrorAction
-    }
+    $buildExitCode = Invoke-PdGradle -Executable $gradleExecutable -LogPath $gradleLog
     if ($buildExitCode -ne 0) {
         throw "Gradle termino con codigo $buildExitCode. Revisa $gradleLog"
     }
